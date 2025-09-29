@@ -1,0 +1,23 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hpa-min-night
+  namespace: webapp
+spec:
+  schedule: "0 23 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: hpa-patcher
+          restartPolicy: Never
+          containers:
+            - name: kubectl
+              image: bitnami/kubectl:1.29
+              args:
+                - patch
+                - hpa/webapp-hpa
+                - --type=json
+                - -p
+                - '[{"op":"replace","path":"/spec/minReplicas","value":1}]'

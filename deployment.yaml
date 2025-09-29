@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webapp
+  namespace: webapp
+spec:
+  # обновления без простоя
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  # дефолт: 2 пода (HPA потом подстроит)
+  replicas: 2
+
+  selector:
+    matchLabels: { app: webapp }
+
+  template:
+    metadata:
+      labels: { app: webapp }
+    spec:
+      # равномерно по зонам и по нодам
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector: { matchLabels: { app: webapp } }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: webapp } }
+
+      # мягко избегаем нескольких подов на одной ноде
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector: { matchLabels: { app: webapp } }
+                topologyKey: kubernetes.io/hostname
+
+      terminationGracePeriodSeconds: 30
+
+      containers:
+        - name: webapp
+          image: example.com/repo/image:tag
+          ports:
+            - containerPort: 8080                    
+
+          # ресурсы: стабильные 0.1 CPU / 128Mi, с бурстом CPU на холодном старте
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "800m"
+              memory: "256Mi"
+
+          # аккуратное выключение (дать времени вычистить коннекты)
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+
+          # ПРОБЫ — концептуально (пути/порты-заглушки):
+          startupProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 1
+            failureThreshold: 10     # ~10s окна на старт
+          readinessProbe:
+            httpGet: { path: /ready, port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

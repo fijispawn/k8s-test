@@ -1,0 +1,38 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: webapp-hpa
+  namespace: webapp
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: webapp
+
+  # ночью экономим (крон вернёт к 1 поду), днем поднимаем минимум повыше
+  minReplicas: 1
+  maxReplicas: 4    # 4 пода держат пик по нагрузтесту
+
+  # Если нагрузка растёт , то hpa может максимум удвоить число подов за минуту;
+  # Если нагрузка падает, то будет ждать до 5 минут и убавлять поды плавно, максимум на 50% за минуту
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60   # целимся в ~60% CPU на под
